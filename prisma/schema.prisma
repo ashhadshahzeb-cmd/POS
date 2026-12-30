@@ -1,0 +1,824 @@
+// Pioneer Broast - relational schema.
+// Money columns are integers in minor units (paisa). Rs. 1 = 100.
+// Stock quantities and unit costs are Decimals because recipes use fractions.
+// `businessDate` columns are "YYYY-MM-DD" strings for the restaurant's trading day,
+// which can end after midnight (see Settings > Opening hours).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Staff and access ─────────────────────────
+
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  username           String    @unique
+  phone              String?
+  passwordHash       String
+  roleId             String
+  role               Role      @relation(fields: [roleId], references: [id])
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  failedLogins       Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  sessions          Session[]
+  approvals         ApprovalToken[]
+  orders            Order[]              @relation("OrderCashier")
+  statusChanges     OrderStatusHistory[]
+  payments          Payment[]
+  refunds           Refund[]
+  receipts          Receipt[]
+  deliveries        DeliveryAssignment[]
+  stockMovements    StockMovement[]
+  purchases         PurchaseOrder[]
+  supplierPayments  SupplierPayment[]
+  expenses          Expense[]
+  shifts            Shift[]              @relation("ShiftCashier")
+  shiftsClosed      Shift[]              @relation("ShiftClosedBy")
+  cashMovements     CashMovement[]
+  auditLogs         AuditLog[]
+
+  @@index([roleId])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  key   String           @id
+  label String
+  group String
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId        String
+  permissionKey String
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One-time manager approval for a single restricted action.
+model ApprovalToken {
+  id            String    @id @default(cuid())
+  tokenHash     String    @unique
+  permissionKey String
+  approverId    String
+  approver      User      @relation(fields: [approverId], references: [id])
+  requestedById String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+// ───────────────────────── Menu ─────────────────────────
+
+model MediaFile {
+  id        String   @id @default(cuid())
+  mime      String
+  size      Int
+  data      Bytes
+  isPublic  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  products  Product[]
+  expenses  Expense[]
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  color     String    @default("#f2a600")
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  products  Product[]
+}
+
+model Product {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id])
+  imageId     String?
+  image       MediaFile? @relation(fields: [imageId], references: [id])
+  isAvailable Boolean   @default(true)
+  isHidden    Boolean   @default(false)
+  showOnline  Boolean   @default(true)
+  isCombo     Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  variants   ProductVariant[]
+  addons     ProductAddon[]
+  comboItems ComboItem[]
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+}
+
+model ProductVariant {
+  id          String    @id @default(cuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  name        String    @default("Regular")
+  price       Int
+  /// Manual cost, used when no recipe is configured.
+  cost        Int?
+  isAvailable Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  deletedAt   DateTime?
+
+  recipe     RecipeItem[]
+  usedIn     ComboItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+}
+
+model Addon {
+  id        String    @id @default(cuid())
+  name      String
+  price     Int
+  cost      Int?
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  products  ProductAddon[]
+  recipe    RecipeItem[]
+  orderItemAddons OrderItemAddon[]
+}
+
+model ProductAddon {
+  productId String
+  addonId   String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  addon     Addon   @relation(fields: [addonId], references: [id], onDelete: Cascade)
+
+  @@id([productId, addonId])
+}
+
+model ComboItem {
+  id        String         @id @default(cuid())
+  productId String
+  product   Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  quantity  Int            @default(1)
+
+  @@unique([productId, variantId])
+}
+
+/// One ingredient line for a variant or an add-on (exactly one of the two).
+model RecipeItem {
+  id              String          @id @default(cuid())
+  variantId       String?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  addonId         String?
+  addon           Addon?          @relation(fields: [addonId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem   @relation(fields: [inventoryItemId], references: [id])
+  quantity        Decimal         @db.Decimal(14, 4)
+
+  @@unique([variantId, inventoryItemId])
+  @@unique([addonId, inventoryItemId])
+}
+
+// ───────────────────────── Customers, tables, orders ─────────────────────────
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String?
+  phone     String   @unique
+  address   String?
+  area      String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+}
+
+model DiningTable {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  seats     Int       @default(4)
+  area      String?
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  orders    Order[]
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+}
+
+enum OrderSource {
+  POS
+  ONLINE
+}
+
+enum OrderStatus {
+  DRAFT
+  HELD
+  PENDING
+  ACCEPTED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+model Order {
+  id             String        @id @default(cuid())
+  /// Assigned when the order is placed; drafts and held orders have none.
+  orderNumber    String?       @unique
+  receiptNumber  String?       @unique
+  idempotencyKey String?       @unique
+  /// Unguessable token customers use to track an online order.
+  publicToken    String        @unique
+  source         OrderSource   @default(POS)
+  type           OrderType
+  status         OrderStatus
+  paymentStatus  PaymentStatus @default(UNPAID)
+  isPriority     Boolean       @default(false)
+  heldLabel      String?
+
+  tableId              String?
+  table                DiningTable? @relation(fields: [tableId], references: [id])
+  customerId           String?
+  customer             Customer?    @relation(fields: [customerId], references: [id])
+  customerName         String?
+  customerPhone        String?
+  deliveryAddress      String?
+  deliveryArea         String?
+  deliveryInstructions String?
+  notes                String?
+  internalNotes        String?
+
+  discountType   DiscountType?
+  discountValue  Int           @default(0)
+  discountReason String?
+  subtotal       Int           @default(0)
+  discountAmount Int           @default(0)
+  chargesTotal   Int           @default(0)
+  taxName        String?
+  taxRateBps     Int           @default(0)
+  taxInclusive   Boolean       @default(false)
+  taxOnDelivery  Boolean       @default(false)
+  taxAmount      Int           @default(0)
+  deliveryFee    Int           @default(0)
+  total          Int           @default(0)
+  /// Payments less corrections; what the customer has paid towards `total`.
+  paidTotal      Int           @default(0)
+  /// Money returned after the sale was made.
+  refundedTotal  Int           @default(0)
+  costTotal      Int           @default(0)
+  /// False when at least one item had no recipe or manual cost.
+  costComplete   Boolean       @default(false)
+
+  cashierId    String?
+  cashier      User?     @relation("OrderCashier", fields: [cashierId], references: [id])
+  shiftId      String?
+  shift        Shift?    @relation(fields: [shiftId], references: [id])
+  businessDate String?
+  /// Trading day the order counts as a sale (set on delivery or completion).
+  saleDate     String?
+  estimatedReadyAt DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  placedAt    DateTime?
+  acceptedAt  DateTime?
+  preparingAt DateTime?
+  readyAt     DateTime?
+  completedAt DateTime?
+  cancelledAt DateTime?
+  cancelReason String?
+
+  items      OrderItem[]
+  charges    OrderCharge[]
+  history    OrderStatusHistory[]
+  payments   Payment[]
+  refunds    Refund[]
+  receipts   Receipt[]
+  delivery   DeliveryAssignment?
+  stockMovements StockMovement[]
+
+  @@index([status])
+  @@index([businessDate])
+  @@index([saleDate])
+  @@index([placedAt])
+  @@index([customerPhone])
+  @@index([tableId, status])
+  @@index([cashierId])
+}
+
+model OrderItem {
+  id          String         @id @default(cuid())
+  orderId     String
+  order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product        @relation(fields: [productId], references: [id])
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id])
+  productName String
+  variantName String?
+  categoryName String
+  unitPrice   Int
+  addonsPrice Int            @default(0)
+  quantity    Int
+  lineTotal   Int
+  unitCost    Int?
+  note        String?
+  /// 1 for the first kitchen ticket, 2+ for items added to an open order.
+  round       Int            @default(1)
+  preparedAt  DateTime?
+  /// How many units have had their ingredients taken from stock.
+  stockDeductedQty Int       @default(0)
+  voidedAt    DateTime?
+  voidedById  String?
+  voidReason  String?
+  createdAt   DateTime       @default(now())
+  addons      OrderItemAddon[]
+  stockMovements StockMovement[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderItemAddon {
+  id          String    @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  addonId     String
+  addon       Addon     @relation(fields: [addonId], references: [id])
+  name        String
+  price       Int
+}
+
+model OrderCharge {
+  id      String @id @default(cuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  label   String
+  amount  Int
+}
+
+model OrderStatusHistory {
+  id         String       @id @default(cuid())
+  orderId    String
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  note       String?
+  userId     String?
+  user       User?        @relation(fields: [userId], references: [id])
+  createdAt  DateTime     @default(now())
+
+  @@index([orderId])
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  PICKED_UP
+  DELIVERED
+  FAILED
+}
+
+model DeliveryAssignment {
+  id            String         @id @default(cuid())
+  orderId       String         @unique
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  riderId       String
+  rider         User           @relation(fields: [riderId], references: [id])
+  status        DeliveryStatus @default(ASSIGNED)
+  cashCollected Int?
+  note          String?
+  assignedAt    DateTime       @default(now())
+  pickedUpAt    DateTime?
+  deliveredAt   DateTime?
+  failedAt      DateTime?
+
+  @@index([riderId, status])
+}
+
+enum ReceiptKind {
+  CUSTOMER
+  ADMIN
+  KITCHEN
+}
+
+/// Print log. The first print is the original, later ones are reprints.
+model Receipt {
+  id          String      @id @default(cuid())
+  orderId     String
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind        ReceiptKind
+  size        String
+  printedById String?
+  printedBy   User?       @relation(fields: [printedById], references: [id])
+  createdAt   DateTime    @default(now())
+
+  @@index([orderId, kind])
+}
+
+// ───────────────────────── Payments and cash ─────────────────────────
+
+enum PaymentKind {
+  CASH
+  CARD
+  BANK
+  WALLET
+  OTHER
+}
+
+model PaymentMethod {
+  id        String      @id @default(cuid())
+  key       String      @unique
+  name      String
+  kind      PaymentKind
+  isActive  Boolean     @default(true)
+  sortOrder Int         @default(0)
+  payments  Payment[]
+  refunds   Refund[]
+  expenses  Expense[]
+  supplierPayments SupplierPayment[]
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id])
+  methodId       String
+  method         PaymentMethod @relation(fields: [methodId], references: [id])
+  amount         Int
+  tendered       Int?
+  changeGiven    Int           @default(0)
+  reference      String?
+  idempotencyKey String        @unique
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id])
+  userId         String
+  user           User          @relation(fields: [userId], references: [id])
+  businessDate   String
+  createdAt      DateTime      @default(now())
+
+  @@index([orderId])
+  @@index([shiftId])
+  @@index([businessDate])
+}
+
+model Refund {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id])
+  methodId       String
+  method         PaymentMethod @relation(fields: [methodId], references: [id])
+  amount         Int
+  reason         String
+  /// True when money went back before the order became a sale, so it is not lost revenue.
+  isCorrection   Boolean       @default(false)
+  idempotencyKey String        @unique
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id])
+  userId         String
+  user           User          @relation(fields: [userId], references: [id])
+  businessDate   String
+  createdAt      DateTime      @default(now())
+
+  @@index([orderId])
+  @@index([shiftId])
+  @@index([businessDate])
+}
+
+model CashRegister {
+  id       String  @id @default(cuid())
+  name     String  @unique
+  isActive Boolean @default(true)
+  shifts   Shift[]
+}
+
+model Shift {
+  id           String       @id @default(cuid())
+  registerId   String
+  register     CashRegister @relation(fields: [registerId], references: [id])
+  userId       String
+  user         User         @relation("ShiftCashier", fields: [userId], references: [id])
+  openedAt     DateTime     @default(now())
+  openingCash  Int
+  closedAt     DateTime?
+  closedById   String?
+  closedBy     User?        @relation("ShiftClosedBy", fields: [closedById], references: [id])
+  expectedCash Int?
+  actualCash   Int?
+  difference   Int?
+  note         String?
+  businessDate String
+
+  orders           Order[]
+  payments         Payment[]
+  refunds          Refund[]
+  expenses         Expense[]
+  supplierPayments SupplierPayment[]
+  movements        CashMovement[]
+
+  @@index([userId, closedAt])
+  @@index([businessDate])
+}
+
+enum CashMovementType {
+  CASH_IN
+  CASH_OUT
+}
+
+model CashMovement {
+  id        String           @id @default(cuid())
+  shiftId   String
+  shift     Shift            @relation(fields: [shiftId], references: [id])
+  type      CashMovementType
+  amount    Int
+  reason    String
+  userId    String
+  user      User             @relation(fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+
+  @@index([shiftId])
+}
+
+// ───────────────────────── Inventory and purchasing ─────────────────────────
+
+enum InventoryType {
+  RAW
+  FINISHED
+}
+
+/// Ingredients and finished goods held in stock.
+model InventoryItem {
+  id         String        @id @default(cuid())
+  name       String
+  sku        String?       @unique
+  type       InventoryType @default(RAW)
+  unit       String
+  quantity   Decimal       @default(0) @db.Decimal(14, 4)
+  minLevel   Decimal       @default(0) @db.Decimal(14, 4)
+  /// Weighted average cost per unit, in paisa.
+  avgCost    Decimal       @default(0) @db.Decimal(14, 4)
+  supplierId String?
+  supplier   Supplier?     @relation(fields: [supplierId], references: [id])
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  deletedAt  DateTime?
+
+  recipes       RecipeItem[]
+  movements     StockMovement[]
+  purchaseItems PurchaseItem[]
+}
+
+enum MovementType {
+  OPENING
+  PURCHASE
+  SALE
+  SALE_REVERSAL
+  ADJUSTMENT
+  WASTAGE
+}
+
+model StockMovement {
+  id              String        @id @default(cuid())
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  type            MovementType
+  quantity        Decimal       @db.Decimal(14, 4)
+  balanceAfter    Decimal       @db.Decimal(14, 4)
+  unitCost        Decimal       @db.Decimal(14, 4)
+  reason          String?
+  orderId         String?
+  order           Order?        @relation(fields: [orderId], references: [id])
+  orderItemId     String?
+  orderItem       OrderItem?    @relation(fields: [orderItemId], references: [id])
+  purchaseId      String?
+  purchase        PurchaseOrder? @relation(fields: [purchaseId], references: [id])
+  userId          String?
+  user            User?         @relation(fields: [userId], references: [id])
+  businessDate    String
+  createdAt       DateTime      @default(now())
+
+  @@index([inventoryItemId, createdAt])
+  @@index([orderItemId])
+  @@index([type, businessDate])
+}
+
+model Supplier {
+  id        String    @id @default(cuid())
+  name      String
+  contact   String?
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  items     InventoryItem[]
+  purchases PurchaseOrder[]
+  payments  SupplierPayment[]
+}
+
+enum PurchaseStatus {
+  ORDERED
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id            String         @id @default(cuid())
+  number        String         @unique
+  supplierId    String
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  status        PurchaseStatus @default(ORDERED)
+  invoiceNumber String?
+  invoiceDate   String?
+  notes         String?
+  /// Value of everything ordered.
+  total         Int            @default(0)
+  /// Value of goods received so far; this is what is owed to the supplier.
+  receivedTotal Int            @default(0)
+  createdById   String
+  createdBy     User           @relation(fields: [createdById], references: [id])
+  createdAt     DateTime       @default(now())
+  receivedAt    DateTime?
+  items         PurchaseItem[]
+  payments      SupplierPayment[]
+  movements     StockMovement[]
+
+  @@index([supplierId])
+}
+
+model PurchaseItem {
+  id              String        @id @default(cuid())
+  purchaseId      String
+  purchase        PurchaseOrder @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity        Decimal       @db.Decimal(14, 4)
+  receivedQty     Decimal       @default(0) @db.Decimal(14, 4)
+  unitCost        Decimal       @db.Decimal(14, 4)
+
+  @@index([purchaseId])
+}
+
+model SupplierPayment {
+  id             String         @id @default(cuid())
+  supplierId     String
+  supplier       Supplier       @relation(fields: [supplierId], references: [id])
+  purchaseId     String?
+  purchase       PurchaseOrder? @relation(fields: [purchaseId], references: [id])
+  methodId       String
+  method         PaymentMethod  @relation(fields: [methodId], references: [id])
+  amount         Int
+  reference      String?
+  note           String?
+  idempotencyKey String         @unique
+  shiftId        String?
+  shift          Shift?         @relation(fields: [shiftId], references: [id])
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  businessDate   String
+  createdAt      DateTime       @default(now())
+
+  @@index([supplierId])
+}
+
+// ───────────────────────── Expenses ─────────────────────────
+
+model ExpenseCategory {
+  id       String    @id @default(cuid())
+  name     String    @unique
+  isActive Boolean   @default(true)
+  expenses Expense[]
+}
+
+model Expense {
+  id           String          @id @default(cuid())
+  categoryId   String
+  category     ExpenseCategory @relation(fields: [categoryId], references: [id])
+  amount       Int
+  date         String
+  description  String?
+  methodId     String
+  method       PaymentMethod   @relation(fields: [methodId], references: [id])
+  attachmentId String?
+  attachment   MediaFile?      @relation(fields: [attachmentId], references: [id])
+  shiftId      String?
+  shift        Shift?          @relation(fields: [shiftId], references: [id])
+  userId       String
+  user         User            @relation(fields: [userId], references: [id])
+  idempotencyKey String        @unique
+  createdAt    DateTime        @default(now())
+  voidedAt     DateTime?
+  voidReason   String?
+
+  @@index([date])
+  @@index([categoryId])
+}
+
+// ───────────────────────── System ─────────────────────────
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+/// Remembers completed requests that have no unique row of their own, so a double tap runs once.
+model RequestKey {
+  key       String   @id
+  entityId  String
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  summary   String
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model ErrorLog {
+  id        String   @id @default(cuid())
+  message   String
+  stack     String?
+  path      String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

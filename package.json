@@ -1,0 +1,67 @@
+{
+  "name": "pioneer-broast",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:http": "node scripts/http-smoke.mjs",
+    "db:start": "node scripts/local-db.mjs",
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:demo": "tsx prisma/seed-demo.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
+    "db:backup": "node scripts/backup.mjs",
+    "db:restore": "node scripts/restore.mjs",
+    "postinstall": "prisma generate"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24",
+    "@types/pg": "^8",
+    "@types/pg-copy-streams": "*",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "embedded-postgres": "18.7.0-beta.19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.96.0",
+    "next": "16.5.3",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0",
+    "prisma": "7.10.1",
+    "radix-ui": "^1.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "^3.11.3",
+    "sonner": "^2.0.8",
+    "swr": "^2.5.1",
+    "tailwind-merge": "^3.7.3",
+    "tsx": "^4.23.18",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "effect": "^3.22.1",
+    "mysql2": "^3.27.0"
+  }
+}

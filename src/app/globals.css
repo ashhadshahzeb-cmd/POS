@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Ink and crust: near-black chrome, golden crust for the one main action on each screen,
+   chilli red kept for the logo and for destructive actions. */
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2;
+  --surface: #ffffff;
+  --raised: #fafaf8;
+  --line: #dfdeda;
+  --ink: #1c1b19;
+  --ink-2: #5d5b55;
+  --crust: #ffb81c;
+  --crust-press: #f0a500;
+  --on-crust: #1c1b19;
+  --crust-soft: #fff1cf;
+  --chilli: #c4231b;
+  --chilli-soft: #fdeae8;
+  --leaf: #14733b;
+  --leaf-soft: #e2f4e8;
+  --sky: #1d5fae;
+  --sky-soft: #e4effb;
+  --plum: #7341b0;
+  --plum-soft: #f0e8fa;
+  --amber: #8a5800;
+  --amber-soft: #fff1cf;
+  --chrome: #1c1b19;
+  --chrome-ink: #f4f4f2;
+  --chrome-ink-2: #aaa79f;
+  --chart: #b87900;
+}
+.dark {
+  color-scheme: dark;
+  --bg: #131312;
+  --surface: #1d1d1b;
+  --raised: #262624;
+  --line: #383733;
+  --ink: #f2f1ee;
+  --ink-2: #aeaba3;
+  --crust-soft: #3a2d0b;
+  --chilli: #ff7a70;
+  --chilli-soft: #3d1a17;
+  --leaf: #62cf8b;
+  --leaf-soft: #14331f;
+  --sky: #7db4f5;
+  --sky-soft: #152a43;
+  --plum: #c09af0;
+  --plum-soft: #2d1f42;
+  --amber: #ffc84d;
+  --amber-soft: #3a2d0b;
+  --chrome: #0c0c0b;
+  --chart: #c48512;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-crust: var(--crust);
+  --color-crust-press: var(--crust-press);
+  --color-on-crust: var(--on-crust);
+  --color-crust-soft: var(--crust-soft);
+  --color-chilli: var(--chilli);
+  --color-chilli-soft: var(--chilli-soft);
+  --color-leaf: var(--leaf);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --color-plum: var(--plum);
+  --color-plum-soft: var(--plum-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-chrome: var(--chrome);
+  --color-chrome-ink: var(--chrome-ink);
+  --color-chrome-ink-2: var(--chrome-ink-2);
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  * { border-color: var(--line); }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled), [role="button"], select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+  input, select, textarea { font-size: 16px; }
+  input[type="number"] { appearance: textfield; }
+  input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+@utility num { font-variant-numeric: tabular-nums; }
+@utility wide { font-stretch: 118%; }
+@utility scroll-thin { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

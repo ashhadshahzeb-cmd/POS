@@ -149,6 +149,8 @@ Run one app process. The sign-in and online-order limits are counted per process
 2. Project settings > Environment Variables: `DATABASE_URL`, `DATABASE_URL_UNPOOLED` (the direct address, needed for live updates and migrations), `COOKIE_SECURE=true` and `TRUST_PROXY=true`.
 3. From this computer, with those two addresses in `.env`: `npm run db:migrate`, `npm run db:seed`, `npm run admin:create`. Then redeploy.
 
+Forgotten password: `npm run admin:password -- admin <settings file>` asks for a new one, where the file is the one saved by `vercel env pull <settings file> --environment production`. Delete that file afterwards.
+
 Vercel's free Hobby plan is for non-commercial use, and screens left open all day use its limits quickly.
 
 ## Backup and recovery

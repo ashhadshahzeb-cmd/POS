@@ -21,6 +21,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:demo": "tsx prisma/seed-demo.ts",
     "admin:create": "tsx scripts/create-admin.ts",
+    "admin:password": "tsx scripts/set-password.ts",
     "db:backup": "node scripts/backup.mjs",
     "db:restore": "node scripts/restore.mjs",
     "postinstall": "prisma generate"
